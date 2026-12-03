@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống nộp bài &amp; chấm bài tự động</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --border: #dfe4ef;
+      --text: #1b2432;
+      --muted: #606c80;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --warning: #d97706;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 1.2rem; }
+    .status-pill {
+      font-size: 0.85rem;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #334155;
+      color: #e2e8f0;
+    }
+    .status-pill.connected { background: #14532d; color: #bbf7d0; }
+    .status-pill.disconnected { background: #7f1d1d; color: #fecaca; }
+
+    main {
+      max-width: 1120px;
+      margin: 24px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    .full-width { grid-column: 1 / -1; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    label { display: block; font-size: 0.875rem; font-weight: 600; margin: 10px 0 4px; }
+    select, textarea, input {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font: inherit;
+      background: #fff;
+    }
+    textarea {
+      font-family: Consolas, "Courier New", monospace;
+      min-height: 150px;
+      resize: vertical;
+    }
+    .btn-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    button {
+      border: none;
+      border-radius: 7px;
+      padding: 9px 16px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--primary);
+      color: #fff;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #e2e8f0; color: #1e293b; }
+    button.secondary:hover { background: #cbd5e1; }
+    .assignment-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .assignment-item:hover { border-color: var(--primary); background: #f8faff; }
+    .assignment-item.active { border-color: var(--primary); background: #eff6ff; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .badge.Submitted { background: #e0f2fe; color: #0369a1; }
+    .badge.Grading { background: #fef3c7; color: #b45309; }
+    .badge.Completed { background: #dcfce7; color: #15803d; }
+    .badge.Failed { background: #fee2e2; color: #b91c1c; }
+
+    #toast-container {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 1000;
+      max-width: 380px;
+    }
+    .toast {
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 15px;
+      border-radius: 8px;
+      border-left: 4px solid var(--success);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Đề tài 15 — Hệ thống nộp bài &amp; chấm bài tự động (.NET 10)</h1>
+    </div>
+    <div id="rt-status" class="status-pill">Đang kết nối SignalR...</div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. Danh sách bài tập</h2>
+      <label for="student-select">Sinh viên đăng nhập</label>
+      <select id="student-select"></select>
+      <div id="assignments-list" style="margin-top: 12px;"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Nộp bài</h2>
+      <div id="selected-assignment-info" class="muted">Chọn một bài tập bên trái để nộp bài.</div>
+
+      <label for="language-select">Ngôn ngữ</label>
+      <select id="language-select">
+        <option value="csharp">C#</option>
+        <option value="sql">SQL</option>
+        <option value="text">Văn bản</option>
+      </select>
+
+      <label for="submission-content">Nội dung bài làm</label>
+      <textarea id="submission-content" placeholder="Nhập mã nguồn hoặc câu trả lời tại đây..."></textarea>
+
+      <div class="btn-row">
+        <button id="submit-btn" type="button">Nộp bài</button>
+        <button id="sample-btn" type="button" class="secondary">Điền bài mẫu đạt chuẩn</button>
+      </div>
+      <div id="submit-msg" class="muted" style="margin-top: 8px;"></div>
+    </section>
+
+    <section class="card full-width">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px;">
+        <h2 style="margin:0;">3. Lịch sử bài nộp &amp; Kết quả chấm</h2>
+        <button id="refresh-btn" type="button" class="secondary">Làm mới</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Bài tập</th>
+            <th>Thời điểm nộp</th>
+            <th>Trạng thái</th>
+            <th>Điểm</th>
+            <th>Nhận xét</th>
+            <th>Chi tiết</th>
+          </tr>
+        </thead>
+        <tbody id="submissions-tbody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div id="toast-container"></div>
+
+  <script>
+    const studentSelect = document.getElementById("student-select");
+    const assignmentsList = document.getElementById("assignments-list");
+    const selectedAssignmentInfo = document.getElementById("selected-assignment-info");
+    const languageSelect = document.getElementById("language-select");
+    const contentBox = document.getElementById("submission-content");
+    const submitBtn = document.getElementById("submit-btn");
+    const sampleBtn = document.getElementById("sample-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const submitMsg = document.getElementById("submit-msg");
+    const submissionsTbody = document.getElementById("submissions-tbody");
+    const rtStatus = document.getElementById("rt-status");
+    const toastContainer = document.getElementById("toast-container");
+
+    let assignments = [];
+    let selectedAssignment = null;
+    let hubConnection = null;
+    let currentJoinedStudentId = null;
+
+    const sampleAnswers = {
+      BT01: "public static class Solution {\n    public static int Sum(int a, int b) {\n        return a + b;\n    }\n}",
+      BT02: "public static bool IsPrime(int n) {\n    if (n < 2) return false;\n    for (int i = 2; i * i <= n; i++) {\n        if (n % i == 0) return false;\n    }\n    return true;\n}",
+      BT03: "SELECT StudentCode, FullName, Score\nFROM Submissions\nWHERE Score >= 80\nORDER BY Score DESC;"
+    };
+
+    function showToast(title, body) {
+      const el = document.createElement("div");
+      el.className = "toast";
+      el.innerHTML = `<strong>${escapeHtml(title)}</strong><div style="margin-top:4px;">${escapeHtml(body)}</div>`;
+      toastContainer.appendChild(el);
+      setTimeout(() => el.remove(), 7000);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    async function loadInitialData() {
+      const [studentsRes, assignmentsRes, configRes] = await Promise.all([
+        fetch("/students"),
+        fetch("/assignments"),
+        fetch("/config")
+      ]);
+
+      const students = await studentsRes.json();
+      assignments = await assignmentsRes.json();
+      const config = await configRes.json();
+
+      studentSelect.innerHTML = students
+        .map(s => `<option value="${s.id}">${escapeHtml(s.studentCode)} - ${escapeHtml(s.fullName)}</option>`)
+        .join("");
+
+      renderAssignments();
+      if (assignments.length > 0) {
+        selectAssignment(assignments[0]);
+      }
+
+      await loadSubmissions();
+      await initSignalR(config.notificationHubUrl);
+    }
+
+    function renderAssignments() {
+      assignmentsList.innerHTML = "";
+      for (const a of assignments) {
+        const div = document.createElement("div");
+        div.className = "assignment-item" + (selectedAssignment?.id === a.id ? " active" : "");
+        div.innerHTML = `
+          <div><strong>[${escapeHtml(a.code)}] ${escapeHtml(a.title)}</strong></div>
+          <div class="muted">${escapeHtml(a.description)}</div>
+          <div class="muted" style="margin-top:4px;">Từ khóa chấm: <code>${escapeHtml(a.expectedKeywords)}</code> | Điểm tối đa: ${a.maxScore}</div>
+        `;
+        div.onclick = () => selectAssignment(a);
+        assignmentsList.appendChild(div);
+      }
+    }
+
+    function selectAssignment(a) {
+      selectedAssignment = a;
+      selectedAssignmentInfo.innerHTML = `Đang chọn: <strong>[${escapeHtml(a.code)}] ${escapeHtml(a.title)}</strong>`;
+      languageSelect.value = a.code === "BT03" ? "sql" : "csharp";
+      renderAssignments();
+    }
+
+    async function loadSubmissions() {
+      const studentId = studentSelect.value;
+      if (!studentId) return;
+
+      const res = await fetch(`/students/${studentId}/submissions`);
+      if (!res.ok) return;
+
+      const items = await res.json();
+      if (items.length === 0) {
+        submissionsTbody.innerHTML = `<tr><td colspan="6" class="muted">Chưa có bài nộp nào.</td></tr>`;
+        return;
+      }
+
+      submissionsTbody.innerHTML = items.map(s => `
+        <tr>
+          <td><strong>[${escapeHtml(s.assignmentCode)}]</strong> ${escapeHtml(s.assignmentTitle)}</td>
+          <td>${new Date(s.submittedAt).toLocaleString("vi-VN")}</td>
+          <td><span class="badge ${escapeHtml(s.status)}">${escapeHtml(s.status)}</span></td>
+          <td>${s.score ?? "-"}</td>
+          <td>${escapeHtml(s.feedback ?? "Đang chờ chấm...")}</td>
+          <td><button type="button" class="secondary" onclick="inspectSubmission('${s.id}')">Xem</button></td>
+        </tr>
+      `).join("");
+    }
+
+    async function inspectSubmission(id) {
+      const res = await fetch(`/submissions/${id}`);
+      if (!res.ok) return;
+      const s = await res.json();
+      alert(
+        `Submission ID: ${s.id}\n` +
+        `Bài tập: [${s.assignmentCode}] ${s.assignmentTitle}\n` +
+        `Trạng thái: ${s.status}\n` +
+        `Điểm: ${s.score ?? "Chưa có"}\n` +
+        `Nhận xét: ${s.feedback ?? "Chưa có"}`
+      );
+    }
+
+    async function joinSelectedStudentGroup() {
+      const studentId = studentSelect.value;
+      if (!hubConnection || hubConnection.state !== signalR.HubConnectionState.Connected || !studentId) return;
+
+      if (currentJoinedStudentId && currentJoinedStudentId !== studentId) {
+        await hubConnection.invoke("LeaveStudentGroup", currentJoinedStudentId);
+      }
+      await hubConnection.invoke("JoinStudentGroup", studentId);
+      currentJoinedStudentId = studentId;
+    }
+
+    async function initSignalR(hubUrl) {
+      hubConnection = new signalR.HubConnectionBuilder()
+        .withUrl(hubUrl)
+        .withAutomaticReconnect()
+        .build();
+
+      hubConnection.on("ReceiveGradingResult", async (notification) => {
+        showToast(
+          `Chấm xong: ${notification.assignmentTitle}`,
+          `Điểm: ${notification.score} — ${notification.feedback}`
+        );
+        await loadSubmissions();
+      });
+
+      hubConnection.onreconnected(async () => {
+        rtStatus.textContent = "SignalR: Đã kết nối";
+        rtStatus.className = "status-pill connected";
+        currentJoinedStudentId = null;
+        await joinSelectedStudentGroup();
+      });
+
+      hubConnection.onclose(() => {
+        rtStatus.textContent = "SignalR: Mất kết nối";
+        rtStatus.className = "status-pill disconnected";
+      });
+
+      try {
+        await hubConnection.start();
+        rtStatus.textContent = "SignalR: Đã kết nối";
+        rtStatus.className = "status-pill connected";
+        await joinSelectedStudentGroup();
+      } catch (err) {
+        console.error(err);
+        rtStatus.textContent = "SignalR: Lỗi kết nối";
+        rtStatus.className = "status-pill disconnected";
+      }
+    }
+
+    submitBtn.onclick = async () => {
+      if (!selectedAssignment) return;
+      const studentId = studentSelect.value;
+      const content = contentBox.value;
+      const language = languageSelect.value;
+
+      submitMsg.textContent = "Đang gửi bài nộp...";
+      const res = await fetch(`/assignments/${selectedAssignment.id}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId, content, language })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        submitMsg.textContent = err.error || "Nộp bài thất bại.";
+        return;
+      }
+
+      const created = await res.json();
+      submitMsg.textContent = `Đã nộp bài (${created.status}). Hệ thống đang chấm tự động...`;
+      await loadSubmissions();
+    };
+
+    sampleBtn.onclick = () => {
+      if (!selectedAssignment) return;
+      contentBox.value = sampleAnswers[selectedAssignment.code] || "";
+    };
+
+    studentSelect.onchange = async () => {
+      await joinSelectedStudentGroup();
+      await loadSubmissions();
+    };
+
+    refreshBtn.onclick = loadSubmissions;
+    window.inspectSubmission = inspectSubmission;
+
+    loadInitialData();
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GradingSystem.Shared/GradingSystem.Shared.csproj" />
+    <Project Path="src/SubmissionApi/SubmissionApi.csproj" />
+    <Project Path="src/GradingWorker/GradingWorker.csproj" />
+    <Project Path="src/NotificationService/NotificationService.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GradingSystem.Tests/GradingSystem.Tests.csproj" />
+  </Folder>
+</Solution>
